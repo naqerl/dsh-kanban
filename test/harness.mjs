@@ -266,4 +266,57 @@ console.log('ok 9b delete guard')
 }
 console.log('ok 10 delete cascade')
 
+// 11. one implementation at a time per checkout, and pushing is opt-in per project
+{
+  const created = await call('POST', '/kanban/api/projects', { body: { name: 'Lane', path: '/tmp/lane' } })
+  assert.equal(created.status, 201, created.text)
+  const laneProject = created.json.project.id
+  assert.equal(created.json.project.push, false)
+
+  const first = await call('POST', '/kanban/api/tasks', {
+    body: { projectId: laneProject, title: 'First in lane', status: 'todo' },
+  })
+  assert.equal(first.status, 201, first.text)
+  const firstId = first.json.task.id
+  assert.equal(first.json.task.workerState, 'running')
+  assert.match(sessions.at(-1).followups[0].content[0].text, /not cleared for deployment/)
+  const afterFirst = sessions.length
+
+  const second = await call('POST', '/kanban/api/tasks', {
+    body: { projectId: laneProject, title: 'Second in lane', status: 'todo' },
+  })
+  assert.equal(second.status, 201, second.text)
+  const secondId = second.json.task.id
+  assert.equal(second.json.task.workerState, 'queued')
+  assert.equal(second.json.task.workerSessionId, undefined)
+  assert.equal(sessions.length, afterFirst, 'a queued card must not start an implementation')
+
+  // Marking the first card done frees the lane and starts the queued one.
+  const finished = await call('PATCH', `/kanban/api/tasks/${firstId}`, { body: { status: 'done' } })
+  assert.equal(finished.status, 200, finished.text)
+  assert.equal(sessions.length, afterFirst + 1)
+  const state = await call('GET', '/kanban/api/state')
+  const dispatched = state.json.tasks.find(item => item.id === secondId)
+  assert.equal(dispatched.workerState, 'running')
+  assert.ok(dispatched.workerSessionId)
+
+  // Clearing a project for deployment changes the landing rules the worker receives.
+  const cleared = await call('PATCH', `/kanban/api/projects/${laneProject}`, { body: { push: true } })
+  assert.equal(cleared.status, 200, cleared.text)
+  assert.equal(cleared.json.project.push, true)
+  const third = await call('POST', '/kanban/api/tasks', {
+    body: { projectId: laneProject, title: 'Landing rules', status: 'todo' },
+  })
+  assert.equal(third.status, 201, third.text)
+  assert.equal(third.json.task.workerState, 'queued', 'the lane is still held by the second card')
+  const fourth = await call('PATCH', `/kanban/api/tasks/${secondId}`, { body: { status: 'done' } })
+  assert.equal(fourth.status, 200, fourth.text)
+  assert.match(sessions.at(-1).followups[0].content[0].text, /cleared for deployment/)
+  assert.match(sessions.at(-1).followups[0].content[0].text, /Do not open pull requests/)
+
+  for (const id of [firstId, secondId, third.json.task.id]) await call('DELETE', `/kanban/api/tasks/${id}`)
+  await call('DELETE', `/kanban/api/projects/${laneProject}`)
+}
+console.log('ok 11 lane serialization + opt-in push')
+
 console.log(`\nall good — data dir ${workdir}`)

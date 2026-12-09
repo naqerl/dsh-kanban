@@ -36,6 +36,13 @@ const ACTIVITY_LIMIT = 40
 /** Tasks whose implementation session is being created right now, to keep dispatch single-flight. */
 const DISPATCHING = new Set()
 
+/**
+ * How long a running implementation may hold its checkout before the lane is considered
+ * abandoned. Two implementations editing one directory is the failure this guards against,
+ * but a worker that never reports back must not block the lane forever.
+ */
+const LANE_STALE_MS = 2 * 60 * 60 * 1000
+
 /** Required host services: routing, agent tools, and Session orchestration. */
 export const inject = ['webServer', 'tools', 'sessionController']
 
@@ -360,6 +367,20 @@ function workerBrief(project, task) {
     '',
     attachmentLines(task),
     '',
+    '## Landing',
+    ...(project.push
+      ? [
+          'This project is cleared for deployment, so its branches may be pushed. Work on a branch named',
+          '`kanban/<task-slug>` — never directly on the default branch. When the work is verified, commit it,',
+          'push the branch to `origin`, and append the branch name plus its compare URL to the card.',
+          'Do not open pull requests and do not merge; landing the branch is the human\'s decision.',
+        ]
+      : [
+          'This project is not cleared for deployment, so do not push and do not open pull requests. Commit on a',
+          'branch named `kanban/<task-slug>` and leave it local. Append the branch name and `git log --oneline -1`',
+          'to the card so the human can land it by hand.',
+        ]),
+    '',
     '## Definition of done',
     '1. Call `kanban_task_update` with status "in-progress" before you start changing files.',
     '2. Do the work thoroughly, verify it (run the relevant tests or a build), and fix what you break.',
@@ -464,6 +485,14 @@ async function dispatchWorker(ctx, store, task, { force = false } = {}) {
   }
   const project = store.project(task.projectId)
   if (project === undefined) throw Object.assign(new Error('project not found'), { statusCode: 404 })
+  if (!force && laneBusy(store, task)) {
+    task.workerState = 'queued'
+    task.queuedAt = now()
+    task.updatedAt = now()
+    BoardStore.activity(task, 'worker', 'queued: another implementation is running in this checkout')
+    await store.save()
+    return { queued: true }
+  }
   DISPATCHING.add(task.id)
   try {
     task.workerState = 'running'
@@ -484,6 +513,67 @@ async function dispatchWorker(ctx, store, task, { force = false } = {}) {
   } finally {
     DISPATCHING.delete(task.id)
   }
+}
+
+/**
+ * The checkout an implementation works in. Tasks that resolve to the same directory share a
+ * lane and are dispatched one at a time, so two agents never edit the same tree at once.
+ * @param store - board store.
+ * @param task - any task.
+ * @returns lane identifier.
+ */
+function laneKey(store, task) {
+  const project = store.project(task.projectId)
+  return project?.path ?? `project:${task.projectId}`
+}
+
+/**
+ * Whether another task is still being implemented in this task's lane.
+ * @param store - board store.
+ * @param task - the task waiting for the lane.
+ * @returns true when the lane is occupied.
+ */
+function laneBusy(store, task) {
+  const key = laneKey(store, task)
+  const cutoff = Date.now() - LANE_STALE_MS
+  return store.state.tasks.some(item => {
+    if (item.id === task.id || item.workerState !== 'running') return false
+    if (laneKey(store, item) !== key) return false
+    if (item.status === 'done' || item.status === 'delivered' || item.status === 'backlog') return false
+    const started = Date.parse(item.workerStartedAt ?? '')
+    if (Number.isFinite(started) && started < cutoff) {
+      item.workerState = 'stale'
+      BoardStore.activity(item, 'worker', 'lane released: no finish after two hours')
+      return false
+    }
+    return true
+  })
+}
+
+/**
+ * Dispatch the oldest task queued behind a finished implementation in the same lane.
+ * @param ctx - host context.
+ * @param store - board store.
+ * @param task - a task in the lane that just changed.
+ */
+async function pumpLane(ctx, store, task) {
+  const key = laneKey(store, task)
+  const pending = store.state.tasks
+    .filter(item => item.status === 'todo' && item.workerState === 'queued' && laneKey(store, item) === key)
+    .sort((a, b) => String(a.queuedAt ?? a.updatedAt).localeCompare(String(b.queuedAt ?? b.updatedAt)))
+  for (const next of pending) {
+    if (laneBusy(store, next)) return
+    next.workerState = undefined
+    next.queuedAt = undefined
+    await dispatchWorker(ctx, store, next).catch(() => undefined)
+    return
+  }
+}
+
+/** Free the lane when a task stops occupying it (done, delivered, or back in the backlog). */
+async function releaseLane(ctx, store, task) {
+  if (task.status !== 'done' && task.status !== 'delivered' && task.status !== 'backlog') return
+  await pumpLane(ctx, store, task)
 }
 
 /**
@@ -536,6 +626,7 @@ function registerHttp(ctx, store) {
       id: newId(),
       name: name.slice(0, 120),
       path: typeof body.path === 'string' && body.path.trim().length > 0 ? path.resolve(body.path.trim()) : undefined,
+      push: body.push === true,
       order: store.state.projects.length,
       createdAt: now(),
     }
@@ -555,6 +646,7 @@ function registerHttp(ctx, store) {
       delete project.workspaceId
       resolveWorkspaceId(ctx, project)
     }
+    if (typeof body.push === 'boolean') project.push = body.push
     await store.save()
     sendJson(res, 200, { project })
   })
@@ -611,8 +703,9 @@ function registerHttp(ctx, store) {
     if (typeof body.projectId === 'string' && store.project(body.projectId) !== undefined) task.projectId = body.projectId
     const statusChanged = applyTaskPatch(task, body)
     await store.save()
-    if (statusChanged && task.status === 'todo') {
-      await maybeAutoDispatch(ctx, store, task).catch(() => undefined)
+    if (statusChanged) {
+      if (task.status === 'todo') await maybeAutoDispatch(ctx, store, task).catch(() => undefined)
+      else await releaseLane(ctx, store, task).catch(() => undefined)
     }
     sendJson(res, 200, { task: publicTask(store, task) })
   })
@@ -898,8 +991,9 @@ function registerTools(ctx, store) {
         status: args?.status,
       })
       await store.save()
-      if (statusChanged && task.status === 'todo') {
-        await maybeAutoDispatch(ctx, store, task).catch(() => undefined)
+      if (statusChanged) {
+        if (task.status === 'todo') await maybeAutoDispatch(ctx, store, task).catch(() => undefined)
+        else await releaseLane(ctx, store, task).catch(() => undefined)
       }
       return { task: { id: task.id, title: task.title, status: task.status, body: task.body } }
     },
