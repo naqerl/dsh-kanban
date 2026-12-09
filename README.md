@@ -1,5 +1,7 @@
 # Kanban
 
+![Board](docs/board.png)
+
 One board per project, drawn as a row of five columns — **Backlog**, **To-do**, **In progress**, **Done**, **Delivered** — in the Web side panel.
 
 ## What it does
@@ -25,3 +27,23 @@ One board per project, drawn as a row of five columns — **Backlog**, **To-do**
 | In progress | the implementation agent is working |
 | Done | work finished and reported |
 | Delivered | shipped / accepted by you |
+
+## Install
+
+```bash
+# from this checkout
+dsh plugin manager  # or: plugin_manager install_bundle with target=/home/user/kanban-plugin
+```
+
+A bundle install writes the profile patch (`- insert: [- id: kanban, name: '@local/kanban-dsh']`), so the board is enabled for every session in that profile. The panel appears in the sidebar as **Kanban**.
+
+![Task drawer](docs/task-drawer.png)
+
+## Layout
+
+| File | What it is |
+| --- | --- |
+| `index.js` | Host half: the durable board store, the `/kanban/api` HTTP surface, `kanban_*` tools, session creation, and approval dispatch |
+| `client.js` | Web half: the `main` panel and its sidebar icon, loaded through `window.__ModuleLoader__` |
+| `cordis.patch.yml` | The bundle patch that inserts the host plugin into the profile |
+| `test/harness.mjs` | Stub-context test that drives the whole API, tools, and dispatch (`npm test`) |

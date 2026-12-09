@@ -34,5 +34,10 @@
   },
   "scripts": {
     "test": "node test/harness.mjs"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/naqerl/dsh-kanban.git"
+  },
+  "homepage": "https://github.com/naqerl/dsh-kanban"
 }
