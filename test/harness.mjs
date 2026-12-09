@@ -246,6 +246,14 @@ console.log('ok 8 approval dispatches implementation agent')
 }
 console.log('ok 9 state round-trip')
 
+// 9b. a non-empty board refuses a plain delete and needs ?confirm=1
+{
+  const blocked = await call('DELETE', `/kanban/api/projects/${projectId}`)
+  assert.equal(blocked.status, 409)
+  assert.match(blocked.json.error, /still has 1 task/)
+}
+console.log('ok 9b delete guard')
+
 // 10. delete the task and the project
 {
   const removed = await call('DELETE', `/kanban/api/tasks/${taskId}`)

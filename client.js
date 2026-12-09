@@ -513,10 +513,11 @@ window.__ModuleLoader__.load({
         })
       }, [run])
 
-      const removeProject = useCallback((project) => {
-        if (!window.confirm('Delete project board "' + project.name + '" and all its tasks?')) return
+      const removeProject = useCallback((project, taskCount) => {
+        const detail = taskCount === 1 ? ' and its 1 task?' : ' and its ' + String(taskCount) + ' tasks?'
+        if (!window.confirm('Delete project board "' + project.name + '"' + detail + ' This cannot be undone.')) return
         void run(async () => {
-          await api('/projects/' + encodeURIComponent(project.id), { method: 'DELETE' })
+          await api('/projects/' + encodeURIComponent(project.id) + '?confirm=1', { method: 'DELETE' })
         })
       }, [run])
 
@@ -611,7 +612,7 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'kanban-name' }, project.name),
                   project.path !== undefined ? h('span', { className: 'kanban-path', title: project.path }, project.path) : null,
                   h('span', { className: 'kanban-spacer' }),
-                  h('button', { className: 'kanban-btn ghost danger', onClick: () => removeProject(project) }, 'Delete board')),
+                  h('button', { className: 'kanban-btn ghost danger', onClick: () => removeProject(project, rows.length) }, 'Delete board')),
                 h('div', { className: 'kanban-cols' }, columns.map(column => h(Column, {
                   key: column.id,
                   column,

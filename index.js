@@ -45,8 +45,13 @@ const now = () => new Date().toISOString()
 /** Fresh durable identifier. */
 const newId = () => randomUUID()
 
-/** Resolve the board data directory: `DSH_HOME/plugin-data/kanban`. */
+/**
+ * Resolve the board data directory: `DSH_HOME/plugin-data/kanban`, or
+ * `DSH_KANBAN_DATA_DIR` when set (tests and demos use a throwaway directory so
+ * they never touch the real board).
+ */
 function defaultDataDir() {
+  if (process.env.DSH_KANBAN_DATA_DIR) return path.resolve(process.env.DSH_KANBAN_DATA_DIR)
   const home = process.env.DSH_HOME ?? path.join(homedir(), '.dsh')
   return path.join(home, 'plugin-data', 'kanban')
 }
@@ -558,6 +563,13 @@ function registerHttp(ctx, store) {
     await store.load()
     const project = projectOf(req.params.projectId)
     const removed = store.state.tasks.filter(task => task.projectId === project.id)
+    // A board with work on it is deleted only when the caller says so explicitly:
+    // a stray cleanup script must not be able to wipe real tasks by accident.
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    if (removed.length > 0 && url.searchParams.get('confirm') !== '1') {
+      sendJson(res, 409, { error: `project "${project.name}" still has ${removed.length} task(s); repeat with ?confirm=1 to delete them` })
+      return
+    }
     store.state.tasks = store.state.tasks.filter(task => task.projectId !== project.id)
     store.state.projects = store.state.projects.filter(item => item.id !== project.id)
     await store.save()
