@@ -1,0 +1,3 @@
+- insert:
+    - id: kanban
+      name: '@local/kanban-dsh'

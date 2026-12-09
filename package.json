@@ -1,0 +1,38 @@
+{
+  "name": "@local/kanban-dsh",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Per-project kanban boards: one row per project with Backlog / To-do / In progress / Done / Delivered columns, per-task planning chats, attachments, and an implementation agent that picks a task up when it reaches To-do.",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node test/harness.mjs"
+  }
+}
