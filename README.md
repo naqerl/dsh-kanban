@@ -39,6 +39,8 @@ A bundle install writes the profile patch (`- insert: [- id: kanban, name: '@loc
 
 ![Task drawer](docs/task-drawer.png)
 
+Each board is capped at **60% of the viewport height** (`max-height: 60vh` per column, cards scroll inside their column), so several project rows stay readable without a single board eating the whole panel.
+
 ## Layout
 
 | File | What it is |

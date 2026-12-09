@@ -41,7 +41,8 @@ window.__ModuleLoader__.load({
 .kanban-name{font-size:13px;font-weight:600}
 .kanban-path{font-size:11px;color:var(--dsw-alias-label-tertiary,#8a8f98);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kanban-cols{display:flex;gap:10px;align-items:flex-start;overflow-x:auto;padding-bottom:2px}
-.kanban-col{flex:1 1 0;min-width:186px;display:flex;flex-direction:column;gap:8px;border-radius:11px;background:var(--dsw-alias-bg-layer-1,#fff);border:1px solid var(--dsw-alias-border-l2,#e7e8ec);padding:8px;min-height:112px}
+.kanban-col{box-sizing:border-box;flex:1 1 0;min-width:186px;display:flex;flex-direction:column;gap:8px;border-radius:11px;background:var(--dsw-alias-bg-layer-1,#fff);border:1px solid var(--dsw-alias-border-l2,#e7e8ec);padding:8px;min-height:112px;max-height:60vh;overflow:hidden}
+.kanban-col-cards{display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:64px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
 .kanban-col.drop{border-color:var(--dsw-alias-border-selected,#3b82f6);box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-business-primary,#3b82f6) 22%,transparent)}
 .kanban-colhead{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--dsw-alias-label-secondary,#5b6069)}
 .kanban-dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
@@ -220,14 +221,14 @@ window.__ModuleLoader__.load({
           h('span', { className: 'kanban-dot', style: { background: ACCENT[column.id] } }),
           h('span', null, column.label),
           h('span', { className: 'kanban-count' }, String(tasks.length))),
-        tasks.map(task => h(TaskCard, {
+        h('div', { className: 'kanban-col-cards' }, tasks.map(task => h(TaskCard, {
           key: task.id,
           task,
           dragging: draggingId === task.id,
           onOpen,
           onDragStart,
           onDragEnd,
-        })),
+        }))),
         adding
           ? h('div', { className: 'kanban-add' },
             h('textarea', {
